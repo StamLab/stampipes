@@ -210,35 +210,38 @@ class ProcessSetUp(object):
         processing_info = self.get_lane_process_info(lane_id)
 
         pool_name = None
+        lane = processing_info["libraries"][0]
 
-        if len(processing_info.get("libraries", [])) == 1 and processing_info[
-            "libraries"
-        ][0].get("samplesheet_name", "").startswith("LP"):
-            pool_name = processing_info["libraries"][0]["samplesheet_name"]
-            pool_number = int(pool_name[2:])  # remove leading LP
-            pool_data = self.api.get_single_result(
-                url_addition="library_pool/?number=%d" % pool_number
-            )["results"][0]
-            pool_id = pool_data["id"]
-        else:
-            try:
-                lib_number = processing_info["libraries"][0]["library"]
+        # A lane is a pool lane iff the lane itself is loaded with a library pool
+        # (same rule as rename_fastq_files.py and alignprocess.py). A library that is
+        # merely a member of a pool (e.g. a capture pool) is processed on its own.
+        if lane.get("library_pool"):
+            if lane.get("samplesheet_name", "").startswith("LP"):
+                # Lane loaded directly as the pool (e.g. Alt-code)
+                pool_name = lane["samplesheet_name"]
+                pool_number = int(pool_name[2:])  # remove leading LP
+                pool_id = self.api.get_single_result(
+                    url_addition="library_pool/?number=%d" % pool_number
+                )["results"][0]["id"]
+            else:
+                # Pre-2024 style: lane loaded with a member library of the pool;
+                # get the pool's name from the library's membership.
                 library_info = self.api.get_single_result(
-                    url_addition="library/?number=%d" % lib_number
+                    url_addition="library/?number=%d" % lane["library"]
                 )["results"][0]
                 logging.debug("Info is %s", library_info)
-                pools = library_info["librarypools"]
-                if pools:
-                    pool_name = pools[0]["object_name"]
-                    pool_id = pools[0]["id"]
-                    logging.debug("Lane %d is pool %s", lib_number, pool_name)
-                else:
-                    logging.debug("Lane %d is not pool", lib_number)
-            except Exception:
-                pass
+                pool = library_info["librarypools"][0]
+                pool_name = pool["object_name"]
+                pool_id = pool["id"]
+            logging.debug("Lane %d is pool %s", lane_id, pool_name)
+            self.load_pool_info(pool_name, pool_id)
 
+        self.create_script(processing_info, pool_name)
+
+    def load_pool_info(self, pool_name, pool_id):
+        """Fetch (once) and cache a pool's index string in POOL_INFO."""
         global POOL_INFO
-        if pool_name and pool_name not in POOL_INFO:
+        if pool_name not in POOL_INFO:
             pool_data = self.api.get_single_result(
                 url_addition="library_pool/%d/" % pool_id
             )
@@ -254,8 +257,7 @@ class ProcessSetUp(object):
                 ]
             barcode = "-".join(bc for bc in [bc1, bc2] if bc)
             POOL_INFO[pool_name] = {"barcode": barcode}
-
-        self.create_script(processing_info, pool_name)
+        return POOL_INFO[pool_name]
 
     def add_script(self, script_file, lane_id, flowcell_label, sample_name):
         # Hacks to deduplicate files written for library pools
