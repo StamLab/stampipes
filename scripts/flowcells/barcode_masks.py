@@ -74,21 +74,10 @@ def get_barcode_lengths(json_data):
         ]
     )
 
-    # Make sure only 1 report is run each for single/dual indexed barcodes until reporting is more flexible
-    tempbc1, tempbc2 = [], []
-    final_list = []
+    # Nothing to count for libraries without barcodes
+    lengths.discard("0-0")
 
-    for n in lengths:
-        if n[2] == "0":
-            tempbc1.append(n)
-        else:
-            tempbc2.append(n)
-    if tempbc1 != []:
-        final_list.append(sorted(tempbc1)[0])
-    if tempbc2 != []:
-        final_list.append(sorted(tempbc2)[0])
-
-    return final_list
+    return sorted(lengths)
 
 
 # Detects if there are barcode collisions per lane
