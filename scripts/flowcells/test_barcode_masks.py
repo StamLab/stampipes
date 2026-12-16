@@ -13,13 +13,22 @@ from barcode_masks import get_barcode_masks
         ("toolong-paired", 75, 10, [(8, 8)], ["y75,i8n2,i8n2,y75"]),
         ("tooshort-paired", 75, 8, [(10, 10)], ["y75,i8,i8,y75"]),
         ("mixed-paired", 75, 8, [(8, 8), (8, 0)], ["y75,i8,i8,y75", "y75,i8,n8,y75"]),
+        (
+            "mixed-lengths",
+            211,
+            17,
+            [(8, 8), (10, 10), (8, 0)],
+            ["y211,i8n9,i8n9,y211", "y211,i10n7,i10n7,y211", "y211,i8n9,n17,y211"],
+        ),
+        ("same-after-truncation", 75, 8, [(8, 8), (10, 10)], ["y75,i8,i8,y75"]),
+        ("unindexed", 75, 8, [(8, 8), (0, 0)], ["y75,i8,i8,y75"]),
     ],
 )
 def test_expected_index_masks(_name, read_len, index_len, lib_lengths, expected):
     """Run some table-driven tests to make sure we get the right output"""
     data = make_processing_json(read_len, index_len, lib_lengths)
     actual = get_barcode_masks(data)
-    assert set(actual) == set(expected)
+    assert sorted(actual) == sorted(expected)
 
 
 def gen_barcode(length: int) -> str:
@@ -40,8 +49,8 @@ def make_processing_json(
         },
         "libraries": [
             {
-                "barcode1": {"sequence": gen_barcode(bc1)},
-                "barcode2": {"sequence": gen_barcode(bc2)},
+                "barcode1": {"sequence": gen_barcode(bc1)} if bc1 else None,
+                "barcode2": {"sequence": gen_barcode(bc2)} if bc2 else None,
             }
             for (bc1, bc2) in lib_index_lengths
         ],

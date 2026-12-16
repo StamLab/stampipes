@@ -3,8 +3,6 @@ import argparse
 import json
 import sys
 
-MAX_BARCODE_LENGTH = 10
-
 
 def parse_args():
     parser = argparse.ArgumentParser(description="Split up fastq files by barcode")
@@ -38,21 +36,22 @@ def parse_args():
 def get_barcode_masks(json_data):
     masks = []
     read_length = json_data["flowcell"]["read_length"]
+    index_length = json_data["flowcell"]["index_length"]
     barcode_lengths = get_barcode_lengths(json_data)
 
     # determines the n's in the mask
     def format_difference(x):
-        if MAX_BARCODE_LENGTH - int(x) == 0:
+        if index_length - int(x) <= 0:
             return ""
         else:
-            return "n" + str(MAX_BARCODE_LENGTH - int(x))
+            return "n" + str(index_length - int(x))
 
     for length in barcode_lengths:
         parts = length.split("-")
 
         for i, x in enumerate(parts):
             if x == "0":
-                parts[i] = "n" + str(MAX_BARCODE_LENGTH - int(x))
+                parts[i] = "n" + str(index_length - int(x))
             else:
                 parts[i] = "i{}{}".format(x, format_difference(x))
 
@@ -62,16 +61,17 @@ def get_barcode_masks(json_data):
     return masks
 
 
-# format length
-def format_length(x):
-    if x:
-        return len(x["sequence"])
-    else:
-        return "0"
-
-
 # Determines how many different sizes of barcodes there are and returns a set of them
 def get_barcode_lengths(json_data):
+    # in case barcode sequence is null
+    max_len = json_data["flowcell"]["index_length"]
+
+    def format_length(x):
+        if x:
+            return min(max_len, len(x["sequence"]))
+        else:
+            return 0
+
     # set of each unique length in the data
     lengths = set(
         [
@@ -82,21 +82,10 @@ def get_barcode_lengths(json_data):
         ]
     )
 
-    # Make sure only 1 report is run each for single/dual indexed barcodes until reporting is more flexible
-    tempbc1, tempbc2 = [], []
-    final_list = []
+    # Nothing to count for libraries without barcodes
+    lengths.discard("0-0")
 
-    for n in lengths:
-        if n[2] == "0":
-            tempbc1.append(n)
-        else:
-            tempbc2.append(n)
-    if tempbc1 != []:
-        final_list.append(sorted(tempbc1)[0])
-    if tempbc2 != []:
-        final_list.append(sorted(tempbc2)[0])
-
-    return final_list
+    return sorted(lengths)
 
 
 def main(argv):
@@ -105,36 +94,38 @@ def main(argv):
     process = json.load(open(args.processing_file))
     mask = args.barcodes_mask
 
-    success = "TRUE"
-    barcode_lengths = get_barcode_lengths(process)
-    masks = get_barcode_masks(process)
+    index_length = process["flowcell"]["index_length"]
+    counts = {lane["LaneIndex"]: lane["Counts"] for lane in barcodes["Lanes"]}
 
+    checked = 0
+    missing = []
     for lib in process["libraries"]:
         # only look at libraries with the same mask
-        length1 = format_length(lib["barcode1"])
-        length2 = format_length(lib["barcode2"])
-        lengths = str(length1) + "-" + str(length2)
-        index = barcode_lengths.index(lengths)
-        if mask == masks[index]:
-            # check to see if the barcode is represent in the report
-            bcs = ""
-            if lib["barcode2"] is not None:
-                bc1 = lib["barcode1"]["reverse_sequence"]
-                bc2 = lib["barcode2"]["sequence"]
-                bcs = bc1 + bc2
-            else:
-                bc1 = lib["barcode1"]["reverse_sequence"]
-                bcs = bc1
+        if get_barcode_masks({**process, "libraries": [lib]}) != [mask]:
+            continue
+        checked += 1
 
-            lane = lib["lane"]
-            for lane in barcodes["Lanes"]:
-                if lane == lane["LaneIndex"]:
-                    if bcs not in lane["Counts"]:
-                        print(lib)
-                        success = "FALSE"
+        # check to see if the barcode is represented in the report
+        bcs = [lib["barcode1"]["reverse_sequence"][:index_length]]
+        if lib["barcode2"] is not None:
+            bcs.append(lib["barcode2"]["sequence"][:index_length])
+        if "".join(bcs) not in counts.get(lib["lane"], {}):
+            missing.append((lib["lane"], lib["samplesheet_name"], "-".join(bcs)))
 
-    print(success)
+    if not checked:
+        print("ERROR: no libraries match mask {}".format(mask))
+        return 1
+
+    print(
+        "{}: mask {}, {} of {} libraries missing from the barcode report".format(
+            "FAIL" if missing else "PASS", mask, len(missing), checked
+        )
+    )
+    for lib_info in sorted(missing):
+        print("  MISSING  lane {}  {}  {}".format(*lib_info))
+
+    return 1 if missing else 0
 
 
 if __name__ == "__main__":
-    main(sys.argv)
+    sys.exit(main(sys.argv))

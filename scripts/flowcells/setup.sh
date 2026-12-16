@@ -685,12 +685,8 @@ for bcmask in $($APX python $STAMPIPES/scripts/flowcells/barcode_masks.py | xarg
 #!/bin/bash
 bcl_barcode_count --mask=\$bcmask $bc_flag > barcodes.\$bcmask.json
 \$APX python3 $STAMPIPES/scripts/lims/upload_data.py --barcode_report barcodes.\$bcmask.json
-bctest=\$($APX python $STAMPIPES/scripts/flowcells/barcode_check.py --barcodes barcodes.\$bcmask.json --processing processing.json --bcmask \$bcmask)
-if [ \$bctest = "FALSE" ];
-then
-    exit 1
-fi
-
+# Must be the last command: its exit status decides whether the job fails
+$APX python3 $STAMPIPES/scripts/flowcells/barcode_check.py --barcodes barcodes.\$bcmask.json --processing processing.json --bcmask \$bcmask
 __BARCODES__
 )
     PROCESSING="\$PROCESSING,\$bcjobid"
