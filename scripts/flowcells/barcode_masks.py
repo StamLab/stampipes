@@ -53,22 +53,33 @@ def get_barcode_masks(json_data):
     return masks
 
 
+# Determines the length of a barcode, capped at the length of the index reads
+# of the flowcell. Returns 0 if there is no barcode (e.g. for single indexed
+# libraries there is no second barcode).
+def format_length(x, max_len):
+    if x and x.get("sequence"):
+        return min(max_len, len(x["sequence"]))
+    else:
+        return 0
+
+
+# Sorts barcode lengths numerically, so that "8-8" comes before "10-10".
+# Sorting the strings directly would put "10-10" first.
+def length_sort_key(length):
+    return tuple(int(part) for part in length.split("-"))
+
+
 # Determines how many different sizes of barcodes there are and returns a set of them
 def get_barcode_lengths(json_data):
     # in case barcode sequence is null
     max_len = json_data["flowcell"]["index_length"]
 
-    def format_length(x):
-        if x:
-            return min(max_len, len(x["sequence"]))
-        else:
-            return 0
-
     # set of each unique length in the data
     lengths = set(
         [
             "{}-{}".format(
-                format_length(lib["barcode1"]), format_length(lib["barcode2"])
+                format_length(lib["barcode1"], max_len),
+                format_length(lib["barcode2"], max_len),
             )
             for lib in json_data["libraries"]
         ]
@@ -84,9 +95,9 @@ def get_barcode_lengths(json_data):
         else:
             tempbc2.append(n)
     if tempbc1 != []:
-        final_list.append(sorted(tempbc1)[0])
+        final_list.append(sorted(tempbc1, key=length_sort_key)[0])
     if tempbc2 != []:
-        final_list.append(sorted(tempbc2)[0])
+        final_list.append(sorted(tempbc2, key=length_sort_key)[0])
 
     return final_list
 
